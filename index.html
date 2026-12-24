@@ -1,5 +1,5 @@
 <!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"></head><body><title>Coach de sac</title>
-<meta name="claude:search" content="Minuteur de rounds pour s'entraîner seul au sac de frappe, avec un coach qui annonce les enchaînements de kickboxing à voix haute. Se pilote à la voix ou aux boutons : lancer, pause, reprendre, plus vite, niveau. Trois modes : combos, fractionné cardio et technique. Grand chrono façon salle de boxe avec un sac suspendu dessiné.">
+<meta name="claude:search" content="Minuteur de rounds pour s'entraîner seul au sac de frappe, avec un coach qui annonce les enchaînements de kickboxing à voix haute. Se pilote à la voix ou aux boutons : lancer, pause, reprendre, plus vite, niveau. Cinq modes : combos, shadowboxing, défense et blocages, fractionné cardio, technique. Transitions, esquives et frappes réglables, historique des séances. Grand chrono façon salle de boxe avec un sac suspendu dessiné.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Barlow:wght@400;600;700&display=swap" rel="stylesheet">
@@ -56,6 +56,8 @@ button:focus-visible{outline:3px solid var(--canvas);outline-offset:2px}
 .stats{margin-top:10px;font-weight:600;color:var(--mute)}[hidden]{display:none!important}
 .note{font-size:14px;color:var(--mute);margin-top:12px}
 @media(max-width:720px){.ring{grid-template-columns:minmax(0,1fr)}.bag{max-height:150px}.ctrls button{flex:1 1 40%;min-height:60px;font-size:18px}.ctrls .main{flex:1 1 100%;min-height:84px;font-size:26px}}
+.feel{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:16px;font-weight:600}.feel button{padding:8px 18px;background:#2a2e39;font-weight:700}.week{margin:0 0 8px;font-weight:600}.del{padding:0 10px;background:none;color:var(--mute);font-size:14px;flex:none}.step output{min-width:112px}
+@media(max-width:720px){.wrap{padding-block:10px 32px}.bag{display:none}.combo{font-size:34px}}
 .clock{cursor:pointer;user-select:none}
 @media(prefers-reduced-motion:reduce){.bag.hit g.swing{animation:none}.ring{transition:none}}
 </style>
@@ -98,6 +100,7 @@ button:focus-visible{outline:3px solid var(--canvas);outline-offset:2px}
       <button id="rep">Répète</button>
       <button id="camBtn">Caméra : OFF</button>
     </div>
+    <div class="feel" id="feel" hidden><span>C’était comment ?</span><button data-f="1">Facile</button><button data-f="2">Bien</button><button data-f="3">Dur</button></div>
     <div class="stats" id="stats"></div>
     <div class="heard" id="heard"></div>
   </div>
@@ -108,6 +111,11 @@ button:focus-visible{outline:3px solid var(--canvas);outline-offset:2px}
     <h2>Séance</h2>
     <div class="seg" id="modes"></div>
     <div id="sets"></div>
+  </section>
+  <section class="card">
+    <h2>Mes séances</h2>
+    <p class="week" id="week"></p>
+    <div id="hist"></div>
   </section>
   <section class="card">
     <h2>Commandes vocales</h2>
@@ -124,9 +132,11 @@ const LS='coach-sac-v1';
 const MODES={
   combo:{n:'Combos',rounds:5,work:180,rest:60},
   cardio:{n:'Fractionné',rounds:8,work:30,rest:20},
+  shadow:{n:'Shadow',rounds:4,work:120,rest:45},
+  def:{n:'Défense',rounds:4,work:120,rest:45},
   tech:{n:'Technique',rounds:4,work:120,rest:45}
 };
-let cfg={mode:'combo',level:2,speed:2,sens:3,stance:'ortho',...MODES.combo};
+let cfg={mode:'combo',level:2,speed:2,sens:3,trans:1,esq:0,str:2,stance:'ortho',...MODES.combo};
 try{const s=JSON.parse(localStorage.getItem(LS)||'null');if(s&&MODES[s.mode])cfg={...cfg,...s}}catch(e){}
 const save=()=>{try{localStorage.setItem(LS,JSON.stringify(cfg))}catch(e){}};
 
@@ -134,30 +144,73 @@ const save=()=>{try{localStorage.setItem(LS,JSON.stringify(cfg))}catch(e){}};
 function names(){
   const o=cfg.stance==='ortho',L=o?'gauche':'droit',R=o?'droit':'gauche';
   return{j:'jab',d:'direct',cg:'crochet '+L,cd:'crochet '+R,ug:'uppercut '+L,ud:'uppercut '+R,
-    lk:'low kick',lka:'low kick avant',mk:'middle',hk:'high kick',g:'genou',e:'esquive',r:'rotative',av:'pas avant',f:'feinte',rec:'recule'};
+    lk:'low kick',lka:'low kick avant',mk:'middle',hk:'high kick',g:'genou',cc:'crochet '+L+' au corps',ccd:'crochet '+R+' au corps',e:'esquive',eg:'esquive à gauche',ed:'esquive à droite',r:'rotative',av:'pas avant',f:'feinte',rec:'recule'};
 }
 const CLASS=[
  ['j d','j j d','j d cg','j d cg d','j lk','j d lk','d cg d','cg d','j d g','j d j','cg cd'],
  ['j d cg lk','j d mk','j cg d lk','d cg d lk','j d ud cg','lk d cg d','j d g g','cg cd lk','av j d lk','j d cg d mk','j ud cg lk'],
  ['j d e cg d','j d cg ud cg lk','e d cg lk','j d cg d lk mk','av j d ug cd lk','j e cd cg d mk','g g d cg lk','lka d cg d','r cg d lk','f j d hk','j d r cg d lk']
 ];
-const PUNCH=['j','d','cg','cd','ug','ud'],KICK=['lk','mk','g','lka'];
+CLASS[1].push('j cg cd j cg lk','j d cc cg','d cc d lk');
+CLASS[2].push('j d cc hk','j cg cc d lk','j d cg hk');
+const PUNCH=['j','d','cg','cd','ug','ud','cc','ccd'],KICK=['lk','mk','g','lka','hk'],EVA=['e','eg','ed','r'],MOVE=['av','f','rec'];
+const LEAD=['j','cg','ug','cc','lka'],BODY=['cc','ccd'];
 const rnd=a=>a[Math.floor(Math.random()*a.length)];
+/* frappes autorisées : 1 poings, 2 + low et middle, 3 tout */
+const okHit=t=>!KICK.includes(t)||cfg.str===3||(cfg.str===2&&!['g','hk'].includes(t));
+const okCode=c=>c.split(' ').every(t=>okHit(t)&&(cfg.esq>0||!EVA.includes(t)));
+/* difficulté d'un enchaînement = sa transition la plus dure : 1 fluide, 2 mixte, 3 difficile */
+function pairCost(a,b){
+  if(EVA.includes(a)||EVA.includes(b))return a==='r'||b==='r'?2:1;
+  if(a===b&&(a==='j'||a==='g'))return 1;
+  let c=0;
+  if(LEAD.includes(a)===LEAD.includes(b))c+=2;
+  if(KICK.includes(a)&&KICK.includes(b))c+=2;
+  if(b==='hk')c+=3;else if(b==='mk')c+=1;
+  if(PUNCH.includes(b)&&BODY.includes(a)!==BODY.includes(b))c+=1;
+  return c;
+}
+function transLevel(code){
+  const t=code.split(' ').filter(x=>!MOVE.includes(x));let m=0;
+  for(let i=1;i<t.length;i++)m=Math.max(m,pairCost(t[i-1],t[i]));
+  return m<=1?1:m===2?2:3;
+}
 function randCombo(lv){
   const len=[[2,3],[3,4],[4,6]][lv-1],n=len[0]+Math.floor(Math.random()*(len[1]-len[0]+1));
-  const out=[Math.random()<.7?'j':rnd(PUNCH)];
+  const kicks=KICK.filter(okHit),out=[Math.random()<.7?'j':rnd(PUNCH)];
   while(out.length<n){
-    const last=out[out.length-1],kickOk=lv>1&&!KICK.includes(last);
-    let t=(kickOk&&Math.random()<.3)?rnd(KICK):rnd(PUNCH);
-    if(lv===3&&Math.random()<.12&&!['e','r'].includes(last))t=rnd(['e','r']);
+    const last=out[out.length-1];
+    const t=(kicks.length&&lv>1&&Math.random()<.3)?rnd(kicks):rnd(PUNCH);
     if(t===last&&t!=='j')continue;
     out.push(t);
   }
-  if(lv>1&&!out.some(t=>KICK.includes(t))&&Math.random()<.5)out.push('lk');
+  if(kicks.length&&lv>1&&!out.some(t=>KICK.includes(t))&&Math.random()<.5)out.push('lk');
+  if(cfg.esq&&Math.random()<[0,.45,.9][cfg.esq])out.splice(1+Math.floor(Math.random()*(out.length-1)),0,rnd(['eg','ed','r']));
   return out.join(' ');
 }
+let lastCode='';
+function pickCombo(){
+  const cl=CLASS[cfg.level-1].filter(c=>c!==lastCode&&okCode(c)&&transLevel(c)===cfg.trans);
+  let best=null;
+  if(cl.length&&Math.random()<(cfg.esq?[0,.35,.1][cfg.esq]:.5))best=rnd(cl);
+  else{let gap=9;for(let i=0;i<120&&gap;i++){const c=randCombo(cfg.level),g=Math.abs(transLevel(c)-cfg.trans);if(c!==lastCode&&g<gap){best=c;gap=g}}}
+  return lastCode=best;
+}
+/* défense : attaque annoncée, blocage, contre */
+const DEF=[
+ {a:'Jab',b:'Parade main arrière',c:'j d'},
+ {a:'Direct',b:'Garde haute, menton rentré',c:'d cg'},
+ {a:'Crochet au visage',b:'Couvre l’oreille, coude serré',c:'cg d'},
+ {a:'Crochet au corps',b:'Descends le coude contre les côtes',c:'ud cg'},
+ {a:'Uppercut',b:'Coudes serrés devant toi',c:'cg d'},
+ {a:'Low kick',b:'Lève le tibia, genou vers l’extérieur',c:'d cg lk'},
+ {a:'Middle kick',b:'Bloque avec les deux avant-bras',c:'d cg'},
+ {a:'High kick',b:'Double garde haute, encaisse avec les bras',c:'d lk'},
+ {a:'Genou',b:'Repousse aux hanches et recule',c:'j d'}
+];
+const SHCUE=['Tourne autour de lui','Sors la tête de l’axe','Remonte la garde','Reste sur la pointe des pieds','Change de rythme'];
 const TECH=[
- {c:'av j d',cue:'Casse la distance, pas avant explosif'},
+ {c:'av j d',cue:'Casse la distance, rentre vite'},
  {c:'f j d lk',cue:'Feinte pour être moins lisible'},
  {c:'j d lk',cue:'Low kick puis reviens direct en garde'},
  {c:'j d mk',cue:'Pivote le pied d’appui sur le middle'},
@@ -188,8 +241,31 @@ function speak(txt,cut=true){
   try{if(cut)synth.cancel();const u=new SpeechSynthesisUtterance(txt);u.lang='fr-FR';if(frVoice)u.voice=frVoice;u.rate=0.82+cfg.speed*0.05;synth.speak(u)}catch(e){}
 }
 
+/* ---------- historique ---------- */
+const LH='coach-sac-hist-v1';
+let hist=[];try{const h=JSON.parse(localStorage.getItem(LH)||'[]');if(Array.isArray(h))hist=h}catch(e){}
+const saveH=()=>{try{localStorage.setItem(LH,JSON.stringify(hist));return true}catch(e){return false}};
+function record(){
+  const w=Math.round(S.worked);S.worked=0;if(w<30)return;
+  hist.unshift({t:Date.now(),m:cfg.mode,r:S.done,w,n:S.n,l:cfg.level});hist=hist.slice(0,300);
+  const ok=saveH();drawHist();$('feel').hidden=false;
+  if(!ok)$('heard').textContent='Séance non enregistrée : le stockage est bloqué ici.';
+}
+const FEEL=['Facile','Bien','Dur'];
+function drawHist(){
+  const d=new Date();d.setHours(0,0,0,0);d.setDate(d.getDate()-(d.getDay()+6)%7);
+  const wk=hist.filter(h=>h.t>=d.getTime()),min=Math.round(wk.reduce((a,h)=>a+h.w,0)/60);
+  $('week').textContent=hist.length?`Cette semaine : ${wk.length} séance${wk.length>1?'s':''}, ${min} min de travail`:'Ta première séance s’affichera ici.';
+  const box=$('hist');box.textContent='';
+  hist.slice(0,8).forEach((h,i)=>{
+    const r=document.createElement('div'),a=document.createElement('span'),x=document.createElement('button');r.className='row';
+    a.textContent=`${new Date(h.t).toLocaleDateString('fr-FR',{weekday:'short',day:'numeric',month:'short'})} · ${(MODES[h.m]||{n:'Séance'}).n} · ${fmt(h.w)} · ${h.r} round${h.r>1?'s':''} · ${h.n} annonces${h.f?' · '+FEEL[h.f-1]:''}`;
+    x.textContent='Effacer';x.className='del';x.onclick=()=>{if(x.dataset.ok){hist.splice(i,1);saveH();drawHist()}else{x.dataset.ok=1;x.textContent='Sûr ?'}};
+    r.append(a,x);box.append(r)});
+}
+
 /* ---------- moteur ---------- */
-const S={ph:'idle',round:0,end:0,left:0,paused:false,next:0,last:'',warned:false};
+const S={ph:'idle',round:0,end:0,left:0,paused:false,next:0,last:'',warned:false,n:0,worked:0,done:0,lastA:''};
 let lock=null;
 const GAP=[0,7,5.6,4.5,3.6,2.8];
 const fmt=s=>{s=Math.max(0,Math.ceil(s));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
@@ -203,13 +279,13 @@ function setPhase(ph,dur){
 function start(){
   unlock();
   if(S.ph!=='idle'&&S.ph!=='done'){if(S.paused)resume();return}
-  S.round=1;S.paused=false;setPhase('prep',10);CAM.n=0;CAM.react=[];CAM.exec=[];$('stats').textContent=CAM.on?'':'';
+  S.round=1;S.paused=false;S.n=0;S.worked=0;S.done=0;$('feel').hidden=true;setPhase('prep',10);CAM.n=0;CAM.react=[];CAM.exec=[];$('stats').textContent=CAM.on?'':'';
   show('Prépare-toi','');speak(`${MODES[cfg.mode].n}, ${cfg.rounds} rounds. Dix secondes.`);
   wake(true);render();
 }
 function pause(){if(S.ph==='idle'||S.ph==='done'||S.paused)return;S.paused=true;S.left=(S.end-performance.now())/1000;speak('Pause');render()}
 function resume(){if(!S.paused)return;S.paused=false;S.end=performance.now()+S.left*1000;S.next=performance.now()+1500;speak('On reprend');render()}
-function stop(){if(S.ph==='idle')return;S.ph='idle';S.paused=false;setPhase('idle',0);show('Séance arrêtée','');speak('Séance arrêtée');wake(false);render()}
+function stop(){if(S.ph==='idle')return;if(S.ph==='work')S.worked+=S.dur-(S.paused?S.left:(S.end-performance.now())/1000);if(S.ph!=='done')record();S.ph='idle';S.paused=false;setPhase('idle',0);show('Séance arrêtée','');speak('Séance arrêtée');wake(false);render()}
 function show(c,cue){$('combo').textContent=c;$('cue').textContent=cue||''}
 function hit(){const b=$('bag');b.classList.remove('hit');void b.getBBox();b.classList.add('hit')}
 
@@ -255,13 +331,18 @@ const avg=a=>a.length?(a.reduce((x,y)=>x+y,0)/a.length/1000).toFixed(1).replace(
 function stats(){$('stats').textContent=`Combos faits : ${CAM.n} · réaction moy. ${avg(CAM.react)} s · exécution moy. ${avg(CAM.exec)} s`}
 
 function callCombo(){
-  let txt,cue='',lenT=3;
-  if(cfg.mode==='cardio'){txt=rnd(CARDIO);lenT=4}
-  else if(cfg.mode==='tech'){const t=rnd(TECH);txt=say(t.c);cue=t.cue;lenT=t.c.split(' ').length+2.5}
-  else{const code=Math.random()<.6?rnd(CLASS[cfg.level-1]):randCombo(cfg.level);txt=say(code);lenT=code.split(' ').length;
-       if(Math.random()<.08)cue=rnd(GEN)}
-  S.last=txt;show(txt,cue);hit();
-  speak(cue&&cfg.mode==='tech'&&Math.random()<.5?txt+'. '+cue:txt);
+  let txt,cue='',lenT=3,voice='';
+  if(cfg.mode==='cardio'){txt=rnd(CARDIO.filter(x=>(cfg.str===3||!/Genoux/.test(x))&&(cfg.str>1||!/kick/.test(x))));lenT=4}
+  else if(cfg.mode==='def'){
+    const t=rnd(DEF.filter(x=>x.a!==S.lastA)),ct=say(t.c.split(' ').filter(okHit).join(' '));S.lastA=t.a;lenT=cfg.level===3?2:5;
+    txt=t.a;cue=t.b+(cfg.level>1?'. Contre : '+ct:'');
+    voice=cfg.level===1?t.a+'. '+t.b:cfg.level===2?t.a+'. '+t.b+'. '+ct:t.a;
+  }
+  else if(cfg.mode==='tech'){const t=rnd(TECH.filter(x=>x.c.split(' ').every(okHit)));txt=say(t.c);cue=t.cue;lenT=t.c.split(' ').length+2.5}
+  else{const code=pickCombo();txt=say(code);lenT=code.split(' ').length;
+       if(cfg.mode==='shadow'){if(Math.random()<.3)cue=rnd(SHCUE)}else if(Math.random()<.08)cue=rnd(GEN)}
+  S.n++;S.last=voice||txt;show(txt,cue);hit();
+  speak(voice?voice:cue&&cfg.mode==='tech'&&Math.random()<.5?txt+'. '+cue:txt);
   const g=cfg.mode==='cardio'?7:GAP[cfg.speed]+lenT*0.55;
   CAM.st='wait';CAM.t0=performance.now();CAM.quietT=0;
   S.next=performance.now()+g*1000;
@@ -275,8 +356,8 @@ function tick(){
     if(left<=0){
       if(S.ph==='prep'){setPhase('work',cfg.work);bell(1);speak(`Round ${S.round}`);S.next=now+1800;show('Round '+S.round,'')}
       else if(S.ph==='work'){
-        bell(3);
-        if(S.round>=cfg.rounds){S.ph='done';setPhase('done',0);show('Terminé. Bien joué !','');speak('Terminé. Bien joué.');wake(false)}
+        bell(3);S.worked+=S.dur;S.done++;
+        if(S.round>=cfg.rounds){S.ph='done';setPhase('done',0);show('Terminé. Bien joué !','');speak('Terminé. Bien joué.');wake(false);record()}
         else{setPhase('rest',cfg.rest);show('Repos','Respire, secoue les bras');speak(`Repos. Round ${S.round} terminé.`)}
       }
       else if(S.ph==='rest'){S.round++;setPhase('work',cfg.work);bell(1);speak(`Round ${S.round}`);S.next=now+1800;show('Round '+S.round,'')}
@@ -296,18 +377,23 @@ function render(){
 }
 
 /* ---------- réglages ---------- */
-function setMode(m){cfg.mode=m;Object.assign(cfg,{rounds:MODES[m].rounds,work:MODES[m].work,rest:MODES[m].rest});save();drawSets()}
+function setMode(m){cfg.mode=m;Object.assign(cfg,{rounds:MODES[m].rounds,work:MODES[m].work,rest:MODES[m].rest,esq:m==='shadow'?2:0});save();drawSets()}
+const CAN_CAM=window.top===window&&!!navigator.mediaDevices;
+$('camBtn').hidden=!CAN_CAM;
 const SETS=[
  {k:'rounds',l:'Rounds',min:1,max:15,st:1,f:v=>v},
  {k:'work',l:'Durée du round',min:15,max:300,st:15,f:fmt},
  {k:'rest',l:'Repos',min:10,max:120,st:5,f:fmt},
  {k:'level',l:'Niveau',min:1,max:3,st:1,f:v=>['Facile','Moyen','Difficile'][v-1]},
+ {k:'trans',l:'Transitions',min:1,max:3,st:1,f:v=>['Fluides','Mixtes','Difficiles'][v-1]},
+ {k:'esq',l:'Esquives',min:0,max:2,st:1,f:v=>['Sans','Quelques','Beaucoup'][v]},
+ {k:'str',l:'Frappes',min:1,max:3,st:1,f:v=>['Poings','+ low, middle','+ genou, high'][v-1]},
  {k:'speed',l:'Rythme des combos',min:1,max:5,st:1,f:v=>v+' / 5'},
  {k:'sens',l:'Sensibilité caméra',min:1,max:5,st:1,f:v=>v+' / 5'}
 ];
 function drawSets(){
   $('modes').innerHTML=Object.entries(MODES).map(([k,m])=>`<button data-m="${k}" aria-pressed="${cfg.mode===k}">${m.n}</button>`).join('');
-  $('sets').innerHTML=SETS.map(s=>`<div class="row"><span>${s.l}</span><span class="step"><button data-k="${s.k}" data-d="-1" aria-label="Moins">−</button><output id="o-${s.k}">${s.f(cfg[s.k])}</output><button data-k="${s.k}" data-d="1" aria-label="Plus">+</button></span></div>`).join('')+
+  $('sets').innerHTML=SETS.filter(s=>s.k!=='sens'||CAN_CAM).map(s=>`<div class="row"><span>${s.l}</span><span class="step"><button data-k="${s.k}" data-d="-1" aria-label="Moins">−</button><output id="o-${s.k}">${s.f(cfg[s.k])}</output><button data-k="${s.k}" data-d="1" aria-label="Plus">+</button></span></div>`).join('')+
   `<div class="row"><span>Garde</span><span class="seg" style="margin:0"><button data-st="ortho" aria-pressed="${cfg.stance==='ortho'}">Orthodoxe</button><button data-st="fausse" aria-pressed="${cfg.stance==='fausse'}">Fausse garde</button></span></div>`;
   render();
 }
@@ -333,12 +419,14 @@ const CMDS=[
  {re:/\b(facile|niveau (un|1))\b/,d:'facile / moyen / difficile',t:'change le niveau',a:()=>lvl(1)},
  {re:/\b(moyen|niveau (deux|2))\b/,a:()=>lvl(2)},
  {re:/\b(difficile|dur|niveau (trois|3))\b/,a:()=>lvl(3)},
- {re:/\bmode (combo|combos|sac)\b/,d:'mode combos / cardio / technique',t:'change de mode (à l’arrêt)',a:()=>mode('combo')},
+ {re:/\bmode (combo|combos|sac)\b/,d:'mode combos / shadow / défense / cardio / technique',t:'change de mode (à l’arrêt)',a:()=>mode('combo')},
  {re:/\bmode (cardio|fractionne)\b/,a:()=>mode('cardio')},
+ {re:/\bmode (shadow|chado|ombre)/,a:()=>mode('shadow')},
+ {re:/\bmode defense\b/,a:()=>mode('def')},
  {re:/\bmode technique\b/,a:()=>mode('tech')},
  {re:/\b(\d+|un|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|quinze) rounds?\b/,d:'six rounds',t:'nombre de rounds',a:m=>{const v=+m[1]||NUM[m[1]];if(v){cfg.rounds=Math.min(15,v);save();drawSets();speak(v+' rounds')}}},
- {re:/\bcamera\b/,d:'caméra',t:'allume / coupe la caméra',a:()=>camToggle()},
- {re:/\bcalibre\b/,d:'calibre',t:'recalibre la caméra (reste immobile)',a:()=>CAM.on&&calib()},
+ {re:/\bcamera\b/,d:CAN_CAM?'caméra':'',t:'allume / coupe la caméra',a:()=>CAN_CAM&&camToggle()},
+ {re:/\bcalibre\b/,d:CAN_CAM?'calibre':'',t:'recalibre la caméra (reste immobile)',a:()=>CAM.on&&calib()},
  {re:/\b(repete|encore)\b/,d:'répète',t:'redit le dernier combo',a:()=>S.last&&speak(S.last)},
  {re:/\b(temps|combien)\b/,d:'temps',t:'annonce le temps restant',a:()=>{if(S.ph==='idle')return;const s=Math.ceil(S.left);speak(`Il reste ${Math.floor(s/60)?Math.floor(s/60)+' minute ':''}${s%60} secondes, round ${S.round} sur ${cfg.rounds}`)}}
 ];
@@ -396,7 +484,9 @@ function webSR(){
   };
 })();
 
-drawSets();render();requestAnimationFrame(tick);
+$('feel').addEventListener('click',e=>{const b=e.target.closest('[data-f]');if(!b||!hist[0])return;hist[0].f=+b.dataset.f;saveH();drawHist();$('feel').hidden=true});
+document.addEventListener('visibilitychange',()=>{const on=S.ph!=='idle'&&S.ph!=='done';if(document.hidden){if(on&&!S.paused){pause();if(synth)synth.cancel()}lock=null}else if(on)wake(true)});
+drawSets();drawHist();render();requestAnimationFrame(tick);
 }
 </script>
 </body></html>
